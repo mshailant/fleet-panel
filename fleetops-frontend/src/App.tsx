@@ -1,25 +1,37 @@
 import { useState, useEffect, useCallback } from "react";
-import { T, GLOBAL_STYLES, SC } from "./theme";
-import { api, getToken } from "./api/client";
-import { Login }        from "./components/clients/Login";
-import { ClientForm }   from "./components/clients/ClientForm";
-import { ClientDetail } from "./components/clients/ClientDetail";
-import { Header }       from "./components/layout/Header";
-import { Sidebar }      from "./components/layout/Sidebar";
-import { SSHTerminal }  from "./components/terminal/SSHTerminal";
-import { StreamModal }  from "./components/modals/StreamModal";
-import { SettingsModal } from "./components/modals/SettingsModal";
-import type { Client, Settings } from "./types";
+import { api, getToken } from "@/api/client";
+import { Login }        from "@/components/clients/Login";
+import { ClientForm }   from "@/components/clients/ClientForm";
+import { ClientDetail } from "@/components/clients/ClientDetail";
+import { AppLayout }    from "@/components/layout/AppLayout";
+import { Dashboard }    from "@/components/sections/Dashboard";
+import { Servers }      from "@/components/sections/Servers";
+import { SSHTerminal }  from "@/components/terminal/SSHTerminal";
+import { StreamModal }  from "@/components/modals/StreamModal";
+import { SettingsModal } from "@/components/modals/SettingsModal";
+import { UsersModal }   from "@/components/modals/UsersModal";
+import type { Client, Settings, Role } from "@/types";
+import type { Section } from "@/components/layout/AppLayout";
 
-type Modal = "add" | "edit" | "update" | "backup" | "settings" | "ssh" | null;
+type Modal = "add" | "edit" | "update" | "backup" | "settings" | "ssh" | "users" | null;
+
+const getRole = (): Role => {
+  const token = localStorage.getItem("fleet_token");
+  if (!token) return "viewer";
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    return (payload.role as Role) || "viewer";
+  } catch { return "viewer"; }
+};
 
 export default function FleetOps() {
   const [authed,   setAuthed]   = useState(!!getToken());
   const [username, setUsername] = useState("");
+  const [role,     setRole]     = useState<Role>(getRole());
   const [clients,  setClients]  = useState<Client[] | null>(null);
   const [settings, setSettings] = useState<Settings>({});
   const [selected, setSelected] = useState<string | null>(null);
-  const [filter,   setFilter]   = useState("all");
+  const [section,  setSection]  = useState<Section>("dashboard");
   const [modal,    setModal]    = useState<Modal>(null);
 
   const loadAll = useCallback(async () => {
@@ -32,13 +44,15 @@ export default function FleetOps() {
       setClients(cs);
       setSettings(st);
     } catch (e: any) {
-      if (e.message.includes("401")) { localStorage.removeItem("fleet_token"); setAuthed(false); }
+      if (e.message.includes("401")) {
+        localStorage.removeItem("fleet_token");
+        localStorage.removeItem("fleet_role");
+        setAuthed(false);
+      }
     }
   }, []);
 
   useEffect(() => { if (authed) loadAll(); }, [authed, loadAll]);
-
-  // Auto-refresh every 30s
   useEffect(() => {
     if (!authed) return;
     const t = setInterval(loadAll, 30_000);
@@ -58,10 +72,14 @@ export default function FleetOps() {
     if (selected === id) setSelected(null);
   };
 
-  const logout = () => { localStorage.removeItem("fleet_token"); setAuthed(false); };
+  const logout = () => {
+    localStorage.removeItem("fleet_token");
+    localStorage.removeItem("fleet_role");
+    setAuthed(false);
+  };
 
-  const detail   = selected ? clients?.find(c => c.id === selected) ?? null : null;
-  const counts   = clients
+  const detail = selected ? clients?.find(c => c.id === selected) ?? null : null;
+  const counts = clients
     ? {
         online:   clients.filter(c => c.status === "online").length,
         degraded: clients.filter(c => c.status === "degraded").length,
@@ -70,77 +88,113 @@ export default function FleetOps() {
       }
     : { online: 0, degraded: 0, offline: 0, updates: 0 };
 
-  const filtered = (clients || []).filter(c =>
-    filter === "all" ? true : filter === "updates" ? c.pendingUpdate : c.status === filter
+  const handleSelectServer = (id: string) => {
+    setSelected(id);
+    setSection("servers");
+  };
+
+  if (!authed) return (
+    <Login onLogin={(u, r) => {
+      setAuthed(true);
+      setUsername(u);
+      setRole(r as Role);
+    }} />
   );
 
-  if (!authed) return <Login onLogin={u => { setAuthed(true); setUsername(u); }} />;
-
   return (
-    <div style={{ minHeight: "100vh", background: T.bg, fontFamily: "'Syne', sans-serif", color: T.text, display: "flex", flexDirection: "column" }}>
-      <style>{GLOBAL_STYLES}</style>
-
-      <Header
-        username={username}
-        counts={counts}
-        clientCount={clients?.length ?? 0}
-        onSync={loadAll}
-        onSettings={() => setModal("settings")}
-        onAddClient={() => setModal("add")}
-        onLogout={logout}
-      />
-
-      <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-        <Sidebar
-          clients={filtered}
-          selected={selected}
-          filter={filter}
-          onSelect={id => { setSelected(id); }}
-          onFilterChange={setFilter}
-        />
-
-        {detail ? (
-          <ClientDetail
-            detail={detail}
-            onSSH={() => setModal("ssh")}
-            onUpdate={() => setModal("update")}
-            onBackup={() => setModal("backup")}
-            onEdit={() => setModal("edit")}
-            onDelete={() => deleteClient(detail.id)}
-          />
-        ) : (
-          <main style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 14 }}>
-            <div style={{ fontSize: 52, opacity: 0.15 }}>⬡</div>
-            <div style={{ fontSize: 13, color: T.muted, fontFamily: "monospace" }}>Seleccioná un cliente para ver el detalle</div>
-          </main>
-        )}
-      </div>
-
-      {/* ── Modals ── */}
-      {modal === "add" && (
-        <ClientForm
-          onSave={c => { setClients(cs => [...(cs || []), c]); setSelected(c.id); setModal(null); }}
-          onClose={() => setModal(null)}
+    <AppLayout
+      username={username}
+      role={role}
+      counts={counts}
+      clientCount={clients?.length ?? 0}
+      section={section}
+      onSectionChange={s => { setSection(s); if (s !== "servers") setSelected(null); }}
+      onSync={loadAll}
+      onAddClient={() => setModal("add")}
+      onLogout={logout}
+    >
+      {/* Dashboard */}
+      {section === "dashboard" && (
+        <Dashboard
+          clients={clients || []}
+          onSelectServer={handleSelectServer}
         />
       )}
 
-      {modal === "edit" && detail && (
+      {/* Servers */}
+      {section === "servers" && (
+        <div className="flex h-full">
+          <Servers
+            clients={clients || []}
+            selected={selected}
+            role={role}
+            onSelect={setSelected}
+            onAddClient={() => setModal("add")}
+          />
+          <div className="flex-1 overflow-y-auto">
+            {detail ? (
+              <ClientDetail
+                detail={detail}
+                role={role}
+                onSSH={() => setModal("ssh")}
+                onUpdate={() => setModal("update")}
+                onBackup={() => setModal("backup")}
+                onEdit={() => setModal("edit")}
+                onDelete={() => deleteClient(detail.id)}
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center flex-col gap-3 text-muted-foreground">
+                <div className="text-5xl opacity-10">⬡</div>
+                <p className="text-sm font-mono">Seleccioná un servidor</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Users */}
+      {section === "users" && role === "admin" && (
+        <div className="p-6">
+          <UsersModal onClose={() => {}} inline />
+        </div>
+      )}
+
+      {/* Settings */}
+      {section === "settings" && role === "admin" && (
+        <div className="p-6 max-w-2xl">
+          <SettingsModal
+            settings={settings}
+            onSave={setSettings}
+            onClose={() => {}}
+            onPropagateVersion={propagateVersion}
+            clientCount={clients?.length ?? 0}
+            inline
+          />
+        </div>
+      )}
+
+      {/* Modals */}
+      {modal === "add" && role === "admin" && (
+        <ClientForm
+          onSave={c => { setClients(cs => [...(cs || []), c]); setSelected(c.id); setSection("servers"); setModal(null); }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === "edit" && detail && role === "admin" && (
         <ClientForm
           client={detail}
           onSave={c => { setClients(cs => cs!.map(x => x.id === c.id ? c : x)); setModal(null); }}
           onClose={() => setModal(null)}
         />
       )}
-
-      {modal === "update" && detail && (
+      {modal === "update" && detail && role === "admin" && (
         <StreamModal
           title={`Actualizar · ${detail.name}`} sub="Docker Update"
-          accentColor={T.orange}
           confirmContent={
-            <div style={{ background: "rgba(249,115,22,0.06)", border: "1px solid rgba(249,115,22,0.15)", borderRadius: 10, padding: 16, marginBottom: 18, fontSize: 13, color: T.muted, lineHeight: 1.9 }}>
-              <div><span style={{ color: T.muted }}>De:</span> <span style={{ fontFamily: "monospace", color: T.yellow }}>{detail.version}</span> → <span style={{ fontFamily: "monospace", color: T.green }}>{detail.latestAvailable}</span></div>
+            <div className="bg-primary/5 border border-primary/15 rounded-lg p-4 mb-4 text-sm text-muted-foreground leading-relaxed">
+              <div>De: <span className="font-mono text-yellow-500">{detail.version}</span> → <span className="font-mono text-green-500">{detail.latestAvailable}</span></div>
               docker-compose pull → up -d<br />
-              <span style={{ color: T.yellow }}>⚠ ~30s de downtime</span>
+              <span className="text-yellow-500">⚠ ~30s de downtime</span>
             </div>
           }
           endpoint={`/clients/${detail.id}/agent/update`}
@@ -149,15 +203,14 @@ export default function FleetOps() {
           onSuccess={loadAll}
         />
       )}
-
-      {modal === "backup" && detail && (
+      {modal === "backup" && detail && role === "admin" && (
         <StreamModal
           title={`Backup DB · ${detail.name}`} sub="OwnCloud WebDAV"
-          accentColor={T.green}
+          accentColor="green"
           confirmContent={
-            <div style={{ background: "rgba(34,197,94,0.05)", border: "1px solid rgba(34,197,94,0.12)", borderRadius: 10, padding: 16, marginBottom: 18, fontSize: 13, color: T.muted, lineHeight: 1.9 }}>
-              <div><span style={{ color: T.muted }}>OwnCloud:</span> {settings?.owncloud_url || <span style={{ color: T.red }}>No configurado</span>}</div>
-              <div><span style={{ color: T.muted }}>Carpeta:</span> <span style={{ fontFamily: "monospace", fontSize: 12 }}>{detail.owncloudFolder || "/backups/default"}</span></div>
+            <div className="bg-green-500/5 border border-green-500/15 rounded-lg p-4 mb-4 text-sm text-muted-foreground leading-relaxed">
+              <div>OwnCloud: {settings?.owncloud_url || <span className="text-destructive">No configurado</span>}</div>
+              <div>Carpeta: <span className="font-mono text-xs">{detail.owncloudFolder || "/backups/default"}</span></div>
               pg_dump → gzip → WebDAV upload
             </div>
           }
@@ -166,20 +219,9 @@ export default function FleetOps() {
           onSuccess={loadAll}
         />
       )}
-
-      {modal === "settings" && (
-        <SettingsModal
-          settings={settings}
-          onSave={setSettings}
-          onClose={() => setModal(null)}
-          onPropagateVersion={propagateVersion}
-          clientCount={clients?.length ?? 0}
-        />
-      )}
-
       {modal === "ssh" && detail && (
         <SSHTerminal client={detail} onClose={() => setModal(null)} />
       )}
-    </div>
+    </AppLayout>
   );
 }

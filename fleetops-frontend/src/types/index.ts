@@ -50,3 +50,21 @@ export interface Settings {
   owncloud_pass?: string;
   owncloud_pass_set?: boolean;
 }
+
+// ─── User ─────────────────────────────────────────────────────────────────────
+export type Role = 'admin' | 'operator' | 'viewer';
+
+export interface User {
+  id: number;
+  username: string;
+  role: Role;
+  fullName?: string;
+  email?: string;
+  createdAt: string;
+}
+
+export interface AuthPayload {
+  token: string;
+  username: string;
+  role: Role;
+}

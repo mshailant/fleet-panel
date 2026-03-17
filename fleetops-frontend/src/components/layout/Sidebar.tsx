@@ -12,10 +12,10 @@ interface SidebarProps {
 
 export function Sidebar({ clients, selected, filter, onSelect, onFilterChange }: SidebarProps) {
   const FILTERS = [
-    { key: "all",      label: "Todos"    },
-    { key: "online",   label: "Online"   },
-    { key: "offline",  label: "Offline"  },
-    { key: "updates",  label: "Updates"  },
+    { key: "all", label: "Todoss" },
+    { key: "online", label: "Online" },
+    { key: "offline", label: "Offline" },
+    { key: "updates", label: "Updates" },
   ];
 
   return (

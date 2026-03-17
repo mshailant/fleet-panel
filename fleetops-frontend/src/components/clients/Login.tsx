@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { T } from "../../theme";
-import { Field, Btn } from "../ui";
-import { api } from "../../api/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { api } from "@/api/client";
+import type { AuthPayload } from "@/types";
 
 interface LoginProps {
-  onLogin: (username: string) => void;
+  onLogin: (username: string, role: string) => void;
 }
 
 export function Login({ onLogin }: LoginProps) {
@@ -16,34 +18,59 @@ export function Login({ onLogin }: LoginProps) {
   const submit = async () => {
     setLoading(true); setErr("");
     try {
-      const r = await api<{ token: string; username: string }>("POST", "/auth/login", { username: user, password: pass });
+      const r = await api<AuthPayload>("POST", "/auth/login", { username: user, password: pass });
       localStorage.setItem("fleet_token", r.token);
-      onLogin(r.username);
+      localStorage.setItem("fleet_role", r.role);
+      onLogin(r.username, r.role);
     } catch (e: any) { setErr(e.message); }
     setLoading(false);
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: T.bg, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ position: "absolute", inset: 0, backgroundImage: `radial-gradient(circle at 20% 50%, rgba(249,115,22,0.06) 0%, transparent 50%), radial-gradient(circle at 80% 20%, rgba(249,115,22,0.04) 0%, transparent 40%)`, pointerEvents: "none" }} />
-      <div style={{ width: 380, padding: 40, background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 16, position: "relative", boxShadow: "0 32px 80px rgba(0,0,0,0.5)" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 32 }}>
-          <div style={{ width: 42, height: 42, borderRadius: 10, background: `linear-gradient(135deg, ${T.orange}, #ff9a50)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20 }}>⬡</div>
-          <div>
-            <div style={{ fontWeight: 900, fontSize: 20, letterSpacing: "-.03em", color: T.text }}>
-              cine<span style={{ color: T.orange }}>x</span>o
-              <span style={{ fontWeight: 400, fontSize: 13, color: T.muted, marginLeft: 8 }}>fleet</span>
+    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_20%_50%,rgba(250,104,25,0.08),transparent_60%),radial-gradient(ellipse_at_80%_20%,rgba(24,26,110,0.06),transparent_50%)] pointer-events-none" />
+      <Card className="w-full max-w-sm relative shadow-xl">
+        <CardHeader className="pb-4">
+          <div className="flex items-center gap-3 mb-2">
+            <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground font-bold text-lg">
+              C
             </div>
-            <div style={{ fontSize: 10, color: T.muted, letterSpacing: "0.1em" }}>PANEL DE CONTROL</div>
+            <div>
+              <div className="text-lg font-bold tracking-tight">
+                cine<span className="text-primary">x</span>o
+                <span className="text-sm font-normal text-muted-foreground ml-2">fleet</span>
+              </div>
+              <div className="text-[10px] text-muted-foreground uppercase tracking-widest">
+                panel de control
+              </div>
+            </div>
           </div>
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <Field label="Usuario" value={user} onChange={setUser} />
-          <Field label="Contraseña" value={pass} onChange={setPass} type="password" />
-          {err && <div style={{ fontSize: 12, color: T.red, padding: "8px 12px", background: "rgba(239,68,68,0.08)", borderRadius: 6, border: `1px solid rgba(239,68,68,0.2)` }}>{err}</div>}
-          <Btn onClick={submit} disabled={loading}>{loading ? "Ingresando…" : "Ingresar"}</Btn>
-        </div>
-      </div>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Usuario</label>
+            <Input value={user} onChange={e => setUser(e.target.value)} autoComplete="username" />
+          </div>
+          <div className="flex flex-col gap-2">
+            <label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Contraseña</label>
+            <Input
+              type="password"
+              value={pass}
+              onChange={e => setPass(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && submit()}
+              autoComplete="current-password"
+            />
+          </div>
+          {err && (
+            <div className="text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-3 py-2">
+              {err}
+            </div>
+          )}
+          <Button onClick={submit} disabled={loading} className="w-full mt-1">
+            {loading ? "Ingresando…" : "Ingresar"}
+          </Button>
+        </CardContent>
+      </Card>
     </div>
   );
 }

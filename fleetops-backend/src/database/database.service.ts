@@ -43,9 +43,17 @@ export class DatabaseService implements OnModuleInit {
         id          SERIAL PRIMARY KEY,
         username    TEXT UNIQUE NOT NULL,
         password    TEXT NOT NULL,
-        role        TEXT DEFAULT 'admin',
+        role        TEXT DEFAULT 'viewer',
+        full_name   TEXT,
+        email       TEXT,
         created_at  TIMESTAMPTZ DEFAULT now()
       );
+      -- Add columns if upgrading from older schema
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS role      TEXT DEFAULT 'viewer';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email     TEXT;
+      -- Ensure existing admin user keeps admin role
+      UPDATE users SET role = 'admin' WHERE username = 'admin' AND (role IS NULL OR role = 'viewer');
 
       CREATE TABLE IF NOT EXISTS settings (
         key   TEXT PRIMARY KEY,

@@ -8,6 +8,7 @@ import { ClientsModule }   from './clients/clients.module';
 import { SettingsModule }  from './settings/settings.module';
 import { SshModule }       from './ssh/ssh.module';
 import { AgentsModule }    from './agents/agents.module';
+import { UsersModule }     from './users/users.module';
 
 @Module({
   controllers: [AppController],
@@ -20,6 +21,7 @@ import { AgentsModule }    from './agents/agents.module';
     SettingsModule,
     SshModule,
     AgentsModule,
+    UsersModule,
   ],
 })
 export class AppModule {}

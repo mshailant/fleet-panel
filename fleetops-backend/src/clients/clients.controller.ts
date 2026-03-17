@@ -6,19 +6,22 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response }        from 'express';
 import { JwtAuthGuard }    from '../auth/jwt.guard';
+import { RolesGuard }      from '../auth/roles.guard';
+import { Roles }           from '../auth/roles.decorator';
+import { Role }            from '../auth/roles.enum';
 import { ClientsService }  from './clients.service';
 import { AgentsService }   from '../agents/agents.service';
 import { diskStorage }     from 'multer';
 
 @Controller('clients')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class ClientsController {
   constructor(
     private readonly clientsService: ClientsService,
     private readonly agentsService:  AgentsService,
   ) {}
 
-  // ── CRUD ────────────────────────────────────────────────────────────────────
+  // ── CRUD — Admin only for write ops ─────────────────────────────────
   @Get()
   findAll() { return this.clientsService.findAll(); }
 
@@ -26,18 +29,22 @@ export class ClientsController {
   findOne(@Param('id') id: string) { return this.clientsService.findOne(id); }
 
   @Post()
+  @Roles(Role.Admin)
   create(@Body() dto: any) { return this.clientsService.create(dto); }
 
   @Put(':id')
+  @Roles(Role.Admin)
   update(@Param('id') id: string, @Body() dto: any) {
     return this.clientsService.update(id, dto);
   }
 
   @Delete(':id')
+  @Roles(Role.Admin)
   remove(@Param('id') id: string) { return this.clientsService.remove(id); }
 
-  // ── SSH Key upload ───────────────────────────────────────────────────────────
+  // ── SSH Key — Admin only ─────────────────────────────────────────────
   @Post(':id/ssh-key')
+  @Roles(Role.Admin)
   @UseInterceptors(FileInterceptor('key', {
     storage: diskStorage({ destination: process.env.KEYS_DIR || '/data/keys' }),
     limits:  { fileSize: 64 * 1024 },
@@ -46,14 +53,15 @@ export class ClientsController {
     return this.clientsService.uploadSshKey(id, file);
   }
 
-  // ── Agent status ─────────────────────────────────────────────────────────────
+  // ── Agent status — all roles ─────────────────────────────────────────
   @Get(':id/agent-status')
   agentStatus(@Param('id') id: string) {
     return { online: this.agentsService.isOnline(id) };
   }
 
-  // ── Update via agent (SSE streaming) ────────────────────────────────────────
+  // ── Update — Admin only ──────────────────────────────────────────────
   @Post(':id/agent/update')
+  @Roles(Role.Admin)
   async agentUpdate(@Param('id') id: string, @Body() body: any, @Res() res: Response) {
     this.startSse(res);
     const send = (data: string, type = 'log') =>
@@ -65,8 +73,9 @@ export class ClientsController {
     res.end();
   }
 
-  // ── Rollback via agent (SSE streaming) ──────────────────────────────────────
+  // ── Rollback — Admin only ────────────────────────────────────────────
   @Post(':id/agent/rollback')
+  @Roles(Role.Admin)
   async agentRollback(@Param('id') id: string, @Body() body: any, @Res() res: Response) {
     if (!body.version) { res.status(400).json({ error: 'version requerida' }); return; }
     this.startSse(res);
@@ -79,23 +88,25 @@ export class ClientsController {
     res.end();
   }
 
-  // ── Restart container via agent ──────────────────────────────────────────────
+  // ── Restart — Admin + Operator ───────────────────────────────────────
   @Post(':id/agent/restart')
+  @Roles(Role.Admin, Role.Operator)
   async agentRestart(@Param('id') id: string, @Body() body: any) {
     const type = body.container ? 'restart' : 'restart-all';
     await this.agentsService.sendCommand(id, type, { container: body.container });
     return { ok: true };
   }
 
-  // ── Logs via agent ───────────────────────────────────────────────────────────
+  // ── Logs — Admin + Operator + Viewer ────────────────────────────────
   @Get(':id/agent/logs')
   async agentLogs(@Param('id') id: string) {
     const lines = await this.agentsService.sendCommand(id, 'logs', { container: 'app', tail: 100 });
     return { lines };
   }
 
-  // ── Backup via agent (SSE streaming) ────────────────────────────────────────
+  // ── Backup — Admin only ──────────────────────────────────────────────
   @Post(':id/agent/backup')
+  @Roles(Role.Admin)
   async agentBackup(@Param('id') id: string, @Body() body: any, @Res() res: Response) {
     this.startSse(res);
     const send = (data: string, type = 'log') =>
@@ -111,7 +122,7 @@ export class ClientsController {
     res.end();
   }
 
-  // ── Health ───────────────────────────────────────────────────────────────────
+  // ── Health ───────────────────────────────────────────────────────────
   @Get('/health')
   health() { return { ok: true, ts: Date.now() }; }
 

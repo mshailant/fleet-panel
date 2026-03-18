@@ -1,27 +1,27 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { DatabaseService }    from '../database/database.service';
-import { SettingsService }    from '../settings/settings.service';
-import * as WebSocket         from 'ws';
-import * as crypto            from 'crypto';
-import * as http              from 'http';
-import * as https             from 'https';
+import { DatabaseService } from '../database/database.service';
+import { SettingsService } from '../settings/settings.service';
+import * as WebSocket from 'ws';
+import * as crypto from 'crypto';
+import * as http from 'http';
+import * as https from 'https';
 
 type PendingCmd = {
   resolve: (v?: any) => void;
-  reject:  (e: Error) => void;
-  onLog?:  (data: string) => void;
+  reject: (e: Error) => void;
+  onLog?: (data: string) => void;
 };
 
 @Injectable()
 export class AgentsService {
-  private readonly logger  = new Logger(AgentsService.name);
+  private readonly logger = new Logger(AgentsService.name);
   private readonly sockets = new Map<string, WebSocket>();      // clientId → ws
   private readonly pending = new Map<string, PendingCmd>();     // cmdId → handlers
 
   constructor(
-    private readonly db:       DatabaseService,
+    private readonly db: DatabaseService,
     private readonly settings: SettingsService,
-  ) {}
+  ) { }
 
   // ── Socket registry (called by AgentsGateway) ────────────────────────────────
   register(clientId: string, ws: WebSocket) {
@@ -73,13 +73,20 @@ export class AgentsService {
 
       case 'metrics': {
         const { cpu, ram, disk, uptime, status, containers } = msg;
+        const appVersion = msg.appVersion || null;
+        console.log(`[metrics] clientId=${clientId} appVersion=${appVersion}`);
+
         await this.db.q(`
-          UPDATE clients SET
-            status=$1, uptime=$2, cpu=$3, ram=$4, disk=$5,
-            last_seen=now(), updated_at=now(),
-            pending_update = (latest_available IS NOT NULL AND latest_available <> '' AND latest_available <> version)
-          WHERE id=$6
-        `, [status, uptime, cpu, ram, disk, clientId]);
+    UPDATE clients SET
+      status=$1, uptime=$2, cpu=$3, ram=$4, disk=$5,
+      last_seen=now(), updated_at=now(),
+      version = CASE WHEN $7::text IS NOT NULL AND $7::text <> '' THEN $7 ELSE version END,
+      pending_update = (
+        latest_available IS NOT NULL AND latest_available <> '' AND
+        latest_available <> CASE WHEN $7::text IS NOT NULL AND $7::text <> '' THEN $7 ELSE version END
+      )
+    WHERE id=$6
+  `, [status, uptime, cpu, ram, disk, clientId, appVersion]);
 
         if (Array.isArray(containers)) {
           await this.db.q('DELETE FROM containers WHERE client_id=$1', [clientId]);
@@ -90,6 +97,7 @@ export class AgentsService {
             );
           }
         }
+
 
         await this.db.q('INSERT INTO uptime_history (client_id, up) VALUES ($1,$2)', [clientId, status !== 'offline']);
         await this.db.q(`
@@ -143,7 +151,7 @@ export class AgentsService {
       }
 
       case 'cmd:backup-ready': {
-        const p  = this.pending.get(msg.cmdId);
+        const p = this.pending.get(msg.cmdId);
         const oc = await this.settings.getOwncloudCreds();
         if (!oc?.url || !oc?.user) {
           if (p) { p.reject(new Error('OwnCloud no configurado')); this.pending.delete(msg.cmdId); }
@@ -152,8 +160,8 @@ export class AgentsService {
         try {
           const client = await this.db.q1('SELECT owncloud_folder FROM clients WHERE id=$1', [clientId]);
           const folder = client?.owncloud_folder || '/backups/default';
-          const dest   = `${folder}/${msg.filename}`;
-          const url    = `${oc.url.replace(/\/$/, '')}${dest}`;
+          const dest = `${folder}/${msg.filename}`;
+          const url = `${oc.url.replace(/\/$/, '')}${dest}`;
           await this.webdavPut(url, Buffer.from(msg.data, 'base64'), oc.user, oc.pass);
           await this.db.q(
             "INSERT INTO backups (client_id, filename, path, size_mb, status) VALUES ($1,$2,$3,$4,'ok')",
@@ -171,18 +179,18 @@ export class AgentsService {
   // ── WebDAV PUT ────────────────────────────────────────────────────────────────
   private webdavPut(url: string, buffer: Buffer, user: string, pass: string): Promise<void> {
     return new Promise((resolve, reject) => {
-      const u    = new URL(url);
+      const u = new URL(url);
       const auth = Buffer.from(`${user}:${pass}`).toString('base64');
-      const lib  = u.protocol === 'https:' ? https : http;
-      const req  = lib.request({
-        method:   'PUT',
+      const lib = u.protocol === 'https:' ? https : http;
+      const req = lib.request({
+        method: 'PUT',
         hostname: u.hostname,
-        port:     u.port || (u.protocol === 'https:' ? 443 : 80),
-        path:     u.pathname,
+        port: u.port || (u.protocol === 'https:' ? 443 : 80),
+        path: u.pathname,
         headers: {
-          Authorization:  `Basic ${auth}`,
-          'Content-Type':    'application/gzip',
-          'Content-Length':  buffer.length,
+          Authorization: `Basic ${auth}`,
+          'Content-Type': 'application/gzip',
+          'Content-Length': buffer.length,
         },
       }, (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) resolve();

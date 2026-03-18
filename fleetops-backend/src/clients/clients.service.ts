@@ -35,6 +35,10 @@ export class ClientsService {
       sshPort:         row.ssh_port,
       sshAuthType:     row.ssh_auth_type,
       sshKeyPath:      row.ssh_key_path,
+      appContainer:    row.app_container,
+      code:            row.code,
+      companyId:       row.company_id,
+      company:         row.company_name ? { id: row.company_id, name: row.company_name, code: row.company_code } : null,
       urlApp:          row.url_app,
       urlWeb:          row.url_web,
       plan:            row.plan,
@@ -79,7 +83,7 @@ export class ClientsService {
       name, ip, agentPort = 9876, agentToken,
       sshUser = 'root', sshPort = 22, sshAuthType = 'key', sshPassword,
       urlApp, urlWeb, plan = 'Basic', contact, notes, owncloudFolder,
-      version = 'v1.0.0', latestAvailable = 'v1.0.0',
+      version = 'v1.0.0', latestAvailable = 'v1.0.0', appContainer,
     } = dto;
 
     const id      = `c_${Date.now()}`;
@@ -90,12 +94,12 @@ export class ClientsService {
         (id, name, ip, agent_port, agent_token,
          ssh_user, ssh_port, ssh_auth_type, ssh_password,
          url_app, url_web, plan, contact, notes, owncloud_folder,
-         version, latest_available)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+         version, latest_available, app_container)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
     `, [id, name, ip, agentPort, agentToken,
         sshUser, sshPort, sshAuthType, encPass,
         urlApp, urlWeb, plan, contact, notes, owncloudFolder,
-        version, latestAvailable]);
+        version, latestAvailable, appContainer || null]);
 
     return this.findOne(id);
   }

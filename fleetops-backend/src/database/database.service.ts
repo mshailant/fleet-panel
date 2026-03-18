@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
-import { Pool, QueryResultRow }              from 'pg';
-import * as bcrypt                           from 'bcrypt';
+import { Pool, QueryResultRow } from 'pg';
+import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class DatabaseService implements OnModuleInit {
@@ -9,13 +9,13 @@ export class DatabaseService implements OnModuleInit {
 
   constructor() {
     this.pool = new Pool({
-      host:                    process.env.PGHOST     || 'localhost',
-      port:                    Number(process.env.PGPORT || 5432),
-      database:                process.env.PGDATABASE || 'fleetops',
-      user:                    process.env.PGUSER     || 'fleetops',
-      password:                process.env.PGPASSWORD || '',
-      max:                     10,
-      idleTimeoutMillis:       30_000,
+      host: process.env.PGHOST || 'localhost',
+      port: Number(process.env.PGPORT || 5432),
+      database: process.env.PGDATABASE || 'fleetops',
+      user: process.env.PGUSER || 'fleetops',
+      password: process.env.PGPASSWORD || '',
+      max: 10,
+      idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
     });
   }
@@ -54,11 +54,49 @@ export class DatabaseService implements OnModuleInit {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS email     TEXT;
       -- Ensure existing admin user keeps admin role
       UPDATE users SET role = 'admin' WHERE username = 'admin' AND (role IS NULL OR role = 'viewer');
+      -- App container for version detection
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS app_container TEXT;
+
+      CREATE TABLE IF NOT EXISTS available_versions (
+        id          SERIAL PRIMARY KEY,
+        version     TEXT UNIQUE NOT NULL,
+        notes       TEXT,
+        created_at  TIMESTAMPTZ DEFAULT now()
+      );
+      -- app container field
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS app_container TEXT;
+      -- available versions table
+      CREATE TABLE IF NOT EXISTS available_versions (
+        id         SERIAL PRIMARY KEY,
+        version    TEXT UNIQUE NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      -- Add app_container column for auto version detection
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS app_container TEXT DEFAULT '';
+      -- Available versions catalog
+      CREATE TABLE IF NOT EXISTS available_versions (
+        id          SERIAL PRIMARY KEY,
+        version     TEXT UNIQUE NOT NULL,
+        notes       TEXT,
+        created_at  TIMESTAMPTZ DEFAULT now()
+      );
 
       CREATE TABLE IF NOT EXISTS settings (
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
+
+      -- Companies table
+      CREATE TABLE IF NOT EXISTS companies (
+        id         TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        code       TEXT UNIQUE NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+
+      -- Add company_id and code to clients
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS company_id TEXT REFERENCES companies(id) ON DELETE SET NULL;
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS code TEXT;
 
       CREATE TABLE IF NOT EXISTS clients (
         id               TEXT PRIMARY KEY,

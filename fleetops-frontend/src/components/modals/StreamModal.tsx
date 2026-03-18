@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { T } from "../../theme";
-import { Modal, Btn } from "../ui";
-import { API, getToken } from "../../api/client";
+import { useState, useEffect, useRef } from "react";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { API, getToken, api } from "@/api/client";
 
 interface StreamModalProps {
   title: string;
@@ -13,24 +14,45 @@ interface StreamModalProps {
   onClose: () => void;
   onSuccess?: () => void;
   accentColor?: string;
+  showVersionSelect?: boolean;   // ← muestra select de versiones
+  currentVersion?: string;    // ← versión instalada actualmente
 }
 
-export function StreamModal({ title, sub, confirmContent, endpoint, method = "POST", body = {}, onClose, onSuccess, accentColor }: StreamModalProps) {
+interface Version { id: number; version: string; notes?: string; }
+
+export function StreamModal({
+  title, sub, confirmContent, endpoint, method = "POST",
+  body = {}, onClose, onSuccess, accentColor,
+  showVersionSelect, currentVersion,
+}: StreamModalProps) {
   const [step, setStep] = useState<"confirm" | "running" | "done">("confirm");
-  const [log, setLog]   = useState<Array<{ text: string; type: string }>>([]);
+  const [log, setLog] = useState<Array<{ text: string; type: string }>>([]);
   const [prog, setProg] = useState(0);
-  const accent = accentColor || T.orange;
+  const [versions, setVersions] = useState<Version[]>([]);
+  const [selectedV, setSelectedV] = useState(body.version || "");
+  const logRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (showVersionSelect) {
+      api<Version[]>("GET", "/versions").then(setVersions).catch(() => { });
+    }
+  }, [showVersionSelect]);
+
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [log]);
 
   const run = async () => {
     setStep("running");
+    const finalBody = showVersionSelect ? { ...body, version: selectedV } : body;
     try {
       const r = await fetch(`${API}${endpoint}`, {
         method,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
-        body: JSON.stringify(body),
+        body: JSON.stringify(finalBody),
       });
       const reader = r.body!.getReader();
-      const dec    = new TextDecoder();
+      const dec = new TextDecoder();
       let buf = "";
       while (true) {
         const { done, value } = await reader.read();
@@ -53,38 +75,105 @@ export function StreamModal({ title, sub, confirmContent, endpoint, method = "PO
     }
   };
 
+  const accentClass = accentColor === "green" ? "bg-green-600 hover:bg-green-700" : "bg-primary hover:bg-primary/90";
+
   return (
-    <Modal title={title} sub={sub} onClose={onClose}>
-      {step === "confirm" && (
-        <>
-          {confirmContent}
-          <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
-            <Btn variant="outline" onClick={onClose}>Cancelar</Btn>
-            <Btn onClick={run} style={{ background: accent, borderColor: accent }}>Confirmar</Btn>
-          </div>
-        </>
-      )}
-      {(step === "running" || step === "done") && (
-        <>
-          {step === "running" && (
-            <div style={{ marginBottom: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: T.muted, marginBottom: 5 }}>
-                <span>Progreso</span><span style={{ fontFamily: "monospace" }}>{prog}%</span>
+    <Dialog open onOpenChange={open => !open && onClose()}>
+      <DialogContent className="sm:max-w-4xl">
+        <DialogHeader>
+          {sub && <p className="text-[10px] text-primary uppercase tracking-widest font-semibold">{sub}</p>}
+          <DialogTitle className="text-lg">{title}</DialogTitle>
+        </DialogHeader>
+
+        {/* ── Confirm step ── */}
+        {step === "confirm" && (
+          <div className="space-y-4">
+            {confirmContent}
+
+            {/* Version select */}
+            {showVersionSelect && (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium">Versión a instalar</p>
+                <Select value={selectedV} onValueChange={setSelectedV}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccionar versión…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {versions.map(v => (
+                      <SelectItem key={v.id} value={v.version}>
+                        <span className="font-mono">{v.version}</span>
+                        {v.version === currentVersion && (
+                          <span className="ml-2 text-[10px] text-muted-foreground">(instalada)</span>
+                        )}
+                        {v.notes && <span className="ml-2 text-[10px] text-muted-foreground">{v.notes}</span>}
+                      </SelectItem>
+                    ))}
+                    {versions.length === 0 && (
+                      <div className="px-3 py-2 text-xs text-muted-foreground">Sin versiones cargadas</div>
+                    )}
+                  </SelectContent>
+                </Select>
               </div>
-              <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.07)" }}>
-                <div style={{ height: "100%", width: `${prog}%`, background: accent, borderRadius: 2, transition: "width .4s" }} />
-              </div>
+            )}
+
+            <div className="flex gap-3 justify-end pt-2">
+              <Button variant="outline" onClick={onClose}>Cancelar</Button>
+              <Button
+                className={accentClass}
+                onClick={run}
+                disabled={showVersionSelect && !selectedV}
+              >
+                Confirmar
+              </Button>
             </div>
-          )}
-          <div style={{ background: "#06080f", borderRadius: 10, padding: 16, fontFamily: "'Fira Code', monospace", fontSize: 12, lineHeight: 1.9, minHeight: 180, border: `1px solid ${T.border}`, marginBottom: 14, maxHeight: 300, overflowY: "auto" }}>
-            {log.map((l, i) => (
-              <div key={i} style={{ color: l.type === "done" ? T.green : l.type === "error" ? T.red : l.text?.startsWith("$") ? T.orange : T.muted }}>{l.text}</div>
-            ))}
-            {step === "running" && <span style={{ animation: "blink 1s infinite", color: accent }}>█</span>}
           </div>
-          {step === "done" && <Btn onClick={onClose} style={{ background: accent, borderColor: accent }}>Cerrar</Btn>}
-        </>
-      )}
-    </Modal>
+        )}
+
+        {/* ── Running / Done step ── */}
+        {(step === "running" || step === "done") && (
+          <div className="space-y-3">
+            {step === "running" && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>Progreso</span>
+                  <span className="font-mono">{prog}%</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-secondary overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${accentColor === "green" ? "bg-green-500" : "bg-primary"}`}
+                    style={{ width: `${prog}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div
+              ref={logRef}
+              className="bg-background border border-border rounded-lg p-4 font-mono text-xs leading-loose min-h-48 max-h-72 overflow-y-auto"
+            >
+              {log.map((l, i) => (
+                <div key={i} className={
+                  l.type === "done" ? "text-green-500" :
+                    l.type === "error" ? "text-destructive" :
+                      l.text?.startsWith("$") ? "text-primary" :
+                        l.text?.startsWith("✓") ? "text-green-500" :
+                          l.text?.startsWith("⚠") ? "text-yellow-500" :
+                            "text-muted-foreground"
+                }>{l.text}</div>
+              ))}
+              {step === "running" && (
+                <span className="text-primary animate-pulse">█</span>
+              )}
+            </div>
+
+            {step === "done" && (
+              <div className="flex justify-end">
+                <Button className={accentClass} onClick={onClose}>Cerrar</Button>
+              </div>
+            )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

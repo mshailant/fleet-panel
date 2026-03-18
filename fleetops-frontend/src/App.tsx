@@ -1,19 +1,19 @@
 import { useState, useEffect, useCallback } from "react";
 import { api, getToken } from "@/api/client";
-import { Login }        from "@/components/clients/Login";
-import { ClientForm }   from "@/components/clients/ClientForm";
+import { Login } from "@/components/clients/Login";
+import { ClientForm } from "@/components/clients/ClientForm";
 import { ClientDetail } from "@/components/clients/ClientDetail";
-import { AppLayout }    from "@/components/layout/AppLayout";
-import { Dashboard }    from "@/components/sections/Dashboard";
-import { Servers }      from "@/components/sections/Servers";
-import { SSHTerminal }  from "@/components/terminal/SSHTerminal";
-import { StreamModal }  from "@/components/modals/StreamModal";
+import { AppLayout } from "@/components/layout/AppLayout";
+import { Dashboard } from "@/components/sections/Dashboard";
+import { Servers } from "@/components/sections/Servers";
+import { SSHTerminal } from "@/components/terminal/SSHTerminal";
+import { StreamModal } from "@/components/modals/StreamModal";
 import { SettingsModal } from "@/components/modals/SettingsModal";
-import { UsersModal }   from "@/components/modals/UsersModal";
+import { UsersModal } from "@/components/modals/UsersModal";
 import type { Client, Settings, Role } from "@/types";
 import type { Section } from "@/components/layout/AppLayout";
 
-type Modal = "add" | "edit" | "update" | "backup" | "settings" | "ssh" | "users" | null;
+type Modal = "add" | "edit" | "update" | "rollback" | "backup" | "settings" | "ssh" | "users" | null;
 
 const getRole = (): Role => {
   const token = localStorage.getItem("fleet_token");
@@ -25,14 +25,14 @@ const getRole = (): Role => {
 };
 
 export default function FleetOps() {
-  const [authed,   setAuthed]   = useState(!!getToken());
+  const [authed, setAuthed] = useState(!!getToken());
   const [username, setUsername] = useState("");
-  const [role,     setRole]     = useState<Role>(getRole());
-  const [clients,  setClients]  = useState<Client[] | null>(null);
+  const [role, setRole] = useState<Role>(getRole());
+  const [clients, setClients] = useState<Client[] | null>(null);
   const [settings, setSettings] = useState<Settings>({});
   const [selected, setSelected] = useState<string | null>(null);
-  const [section,  setSection]  = useState<Section>("dashboard");
-  const [modal,    setModal]    = useState<Modal>(null);
+  const [section, setSection] = useState<Section>("dashboard");
+  const [modal, setModal] = useState<Modal>(null);
 
   const loadAll = useCallback(async () => {
     if (!getToken()) return;
@@ -81,11 +81,11 @@ export default function FleetOps() {
   const detail = selected ? clients?.find(c => c.id === selected) ?? null : null;
   const counts = clients
     ? {
-        online:   clients.filter(c => c.status === "online").length,
-        degraded: clients.filter(c => c.status === "degraded").length,
-        offline:  clients.filter(c => c.status === "offline").length,
-        updates:  clients.filter(c => c.pendingUpdate).length,
-      }
+      online: clients.filter(c => c.status === "online").length,
+      degraded: clients.filter(c => c.status === "degraded").length,
+      offline: clients.filter(c => c.status === "offline").length,
+      updates: clients.filter(c => c.pendingUpdate).length,
+    }
     : { online: 0, degraded: 0, offline: 0, updates: 0 };
 
   const handleSelectServer = (id: string) => {
@@ -138,6 +138,7 @@ export default function FleetOps() {
                 role={role}
                 onSSH={() => setModal("ssh")}
                 onUpdate={() => setModal("update")}
+                onRollback={() => setModal("rollback")}
                 onBackup={() => setModal("backup")}
                 onEdit={() => setModal("edit")}
                 onDelete={() => deleteClient(detail.id)}
@@ -155,7 +156,7 @@ export default function FleetOps() {
       {/* Users */}
       {section === "users" && role === "admin" && (
         <div className="p-6">
-          <UsersModal onClose={() => {}} inline />
+          <UsersModal onClose={() => { }} inline />
         </div>
       )}
 
@@ -165,7 +166,7 @@ export default function FleetOps() {
           <SettingsModal
             settings={settings}
             onSave={setSettings}
-            onClose={() => {}}
+            onClose={() => { }}
             onPropagateVersion={propagateVersion}
             clientCount={clients?.length ?? 0}
             inline
@@ -190,15 +191,35 @@ export default function FleetOps() {
       {modal === "update" && detail && role === "admin" && (
         <StreamModal
           title={`Actualizar · ${detail.name}`} sub="Docker Update"
+          showVersionSelect
+          currentVersion={detail.version}
           confirmContent={
-            <div className="bg-primary/5 border border-primary/15 rounded-lg p-4 mb-4 text-sm text-muted-foreground leading-relaxed">
-              <div>De: <span className="font-mono text-yellow-500">{detail.version}</span> → <span className="font-mono text-green-500">{detail.latestAvailable}</span></div>
-              docker-compose pull → up -d<br />
-              <span className="text-yellow-500">⚠ ~30s de downtime</span>
+            <div className="bg-primary/5 border border-primary/15 rounded-lg p-4 text-sm text-muted-foreground leading-relaxed space-y-1">
+              <div>Versión actual: <span className="font-mono text-yellow-500">{detail.version}</span></div>
+              <div className="text-xs">docker compose pull → up -d</div>
+              <div className="text-yellow-500 text-xs">⚠ ~30s de downtime</div>
             </div>
           }
           endpoint={`/clients/${detail.id}/agent/update`}
-          body={{ version: detail.latestAvailable }}
+          body={{}}
+          onClose={() => setModal(null)}
+          onSuccess={loadAll}
+        />
+      )}
+      {modal === "rollback" && detail && role === "admin" && (
+        <StreamModal
+          title={`Rollback · ${detail.name}`} sub="Docker Rollback"
+          showVersionSelect
+          currentVersion={detail.version}
+          confirmContent={
+            <div className="bg-yellow-500/5 border border-yellow-500/20 rounded-lg p-4 text-sm text-muted-foreground leading-relaxed space-y-1">
+              <div>Versión actual: <span className="font-mono text-yellow-500">{detail.version}</span></div>
+              <div className="text-xs">Seleccioná la versión a la que querés volver</div>
+              <div className="text-yellow-500 text-xs">⚠ ~30s de downtime</div>
+            </div>
+          }
+          endpoint={`/clients/${detail.id}/agent/rollback`}
+          body={{}}
           onClose={() => setModal(null)}
           onSuccess={loadAll}
         />

@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { Terminal, ArrowUp, Database, Pencil, Trash2, Copy, ExternalLink, Globe } from "lucide-react";
+import { Terminal, ArrowUp, Database, Pencil, Trash2, Copy, ExternalLink, Globe, RotateCcw } from "lucide-react";
 import type { Client } from "@/types";
 
 interface ClientDetailProps {
@@ -11,6 +11,7 @@ interface ClientDetailProps {
   role: string;
   onSSH: () => void;
   onUpdate: () => void;
+  onRollback: () => void;
   onBackup: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -75,7 +76,7 @@ const TABS = [
 
 type Tab = typeof TABS[number]["key"];
 
-export function ClientDetail({ detail, role, onSSH, onUpdate, onBackup, onEdit, onDelete }: ClientDetailProps) {
+export function ClientDetail({ detail, role, onSSH, onUpdate, onRollback, onBackup, onEdit, onDelete }: ClientDetailProps) {
   const [tab, setTab] = useState<Tab>("overview");
   const st = STATUS[detail.status as keyof typeof STATUS] || STATUS.unknown;
 
@@ -105,8 +106,13 @@ export function ClientDetail({ detail, role, onSSH, onUpdate, onBackup, onEdit, 
               </Button>
             )}
             {detail.pendingUpdate && role === "admin" && (
-              <Button size="sm" onClick={onUpdate} className="gap-1.5 h-8">
-                <ArrowUp className="h-3.5 w-3.5" />↑ {detail.latestAvailable}
+              <Button size="sm" variant="outline" onClick={onUpdate} className="gap-1.5 h-8 text-orange-600 border-orange-600/30 hover:bg-orange-600/10">
+                <ArrowUp className="h-3.5 w-3.5" />{detail.latestAvailable}
+              </Button>
+            )}
+            {role === "admin" && (
+              <Button size="sm" variant="outline" onClick={onRollback} className="gap-1.5 h-8 text-yellow-600 border-yellow-600/30 hover:bg-yellow-600/10">
+                <RotateCcw className="h-3.5 w-3.5" />Rollback
               </Button>
             )}
             {role === "admin" && (
@@ -150,8 +156,8 @@ export function ClientDetail({ detail, role, onSSH, onUpdate, onBackup, onEdit, 
           {TABS.map(({ key, label }) => (
             <button key={key} onClick={() => setTab(key)}
               className={`px-4 py-2 text-xs font-semibold uppercase tracking-wider border-b-2 transition-colors ${tab === key
-                  ? "border-primary text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}>
               {label}{key === "backups" && (detail.backups?.length ?? 0) > 0 ? ` (${detail.backups.length})` : ""}
             </button>
@@ -197,7 +203,7 @@ export function ClientDetail({ detail, role, onSSH, onUpdate, onBackup, onEdit, 
               <div key={c.name} className="flex items-center justify-between p-3.5 rounded-lg border border-border bg-card hover:bg-secondary/30 transition-colors">
                 <div className="flex items-center gap-3">
                   <div className={`h-2 w-2 rounded-full flex-shrink-0 ${c.status === "running" ? "bg-green-500" :
-                      c.status === "restarting" ? "bg-yellow-500" : "bg-red-500"
+                    c.status === "restarting" ? "bg-yellow-500" : "bg-red-500"
                     }`} />
                   <div>
                     <p className="font-semibold text-sm">{c.name}</p>
